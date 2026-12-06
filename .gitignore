@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+client_secret.json
+token.json
+agent_state.json
+upload_log.jsonl
+videos/
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.avi
+*.m4v
