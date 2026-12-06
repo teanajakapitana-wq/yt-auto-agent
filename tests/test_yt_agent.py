@@ -1,4 +1,4 @@
-"""Unit tests for yt_agent (no network or Google credentials required)."""
+"""Unit tests for yt_agent (no network, browser launch, or Google credentials required)."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from yt_agent.agent import (
     main as agent_main,
     process_file,
 )
+from yt_agent.browser_uploader import extract_video_id, upload_video_browser
 from yt_agent.config import AppConfig, load_dotenv
 from yt_agent.metadata import clean_filename_title, generate_metadata
 from yt_agent.uploader import build_video_body, main as uploader_main, upload_video
@@ -26,10 +27,14 @@ class TestConfig(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             env_file = Path(tmp) / ".env"
             env_file.write_text(
-                '# comment\n'
+                "# comment\n"
                 'LLM_MODEL="gpt-4.1-mini"\n'
                 "DEFAULT_PRIVACY='unlisted'\n"
-                "WATCH_DIR=./custom_videos\n",
+                "WATCH_DIR=./custom_videos\n"
+                "UPLOAD_BACKEND=browser\n"
+                "BROWSER_PROFILE_DIR=./my_profile\n"
+                "BROWSER_CHANNEL=msedge\n"
+                "BROWSER_HEADLESS=true\n",
                 encoding="utf-8",
             )
             with patch.dict(os.environ, {}, clear=True):
@@ -39,6 +44,10 @@ class TestConfig(unittest.TestCase):
                 self.assertEqual(cfg.llm_model, "gpt-4.1-mini")
                 self.assertEqual(cfg.default_privacy, "unlisted")
                 self.assertEqual(cfg.watch_dir, "./custom_videos")
+                self.assertEqual(cfg.upload_backend, "browser")
+                self.assertEqual(cfg.browser_profile_dir, "./my_profile")
+                self.assertEqual(cfg.browser_channel, "msedge")
+                self.assertTrue(cfg.browser_headless)
 
 
 class TestMetadata(unittest.TestCase):
@@ -94,7 +103,33 @@ class TestUploader(unittest.TestCase):
             res = upload_video(file_path=video, title="Sample", dry_run=True)
             self.assertTrue(res.dry_run)
             self.assertEqual(res.video_id, "DRY_RUN_ID")
-            rc = uploader_main([str(video), "--title", "Sample", "--dry-run", "--json"])
+            rc = uploader_main([str(video), "--backend", "api", "--title", "Sample", "--dry-run", "--json"])
+            self.assertEqual(rc, 0)
+
+
+class TestBrowserUploader(unittest.TestCase):
+    def test_extract_video_id(self) -> None:
+        self.assertEqual(extract_video_id("https://youtu.be/dQw4w9WgXcQ"), "dQw4w9WgXcQ")
+        self.assertEqual(
+            extract_video_id("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10s"),
+            "dQw4w9WgXcQ",
+        )
+        self.assertEqual(
+            extract_video_id("https://www.youtube.com/shorts/dQw4w9WgXcQ"),
+            "dQw4w9WgXcQ",
+        )
+        self.assertIsNone(extract_video_id("https://studio.youtube.com/channel/UC123"))
+
+    def test_upload_video_browser_dry_run_and_cli_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            video = Path(tmp) / "browser_sample.mp4"
+            video.write_bytes(b"fake-mp4-bytes")
+            res = upload_video_browser(file_path=video, title="Browser Sample", dry_run=True)
+            self.assertTrue(res.dry_run)
+            self.assertEqual(res.video_id, "DRY_RUN_BROWSER_ID")
+            rc = uploader_main(
+                [str(video), "--backend", "browser", "--title", "Browser Sample", "--dry-run", "--json"]
+            )
             self.assertEqual(rc, 0)
 
 
@@ -147,6 +182,7 @@ class TestAgent(unittest.TestCase):
                     state=state,
                     state_file=state_file,
                     log_file=log_file,
+                    backend="api",
                     dry_run=False,
                 )
             self.assertIsNotNone(result)
@@ -156,7 +192,7 @@ class TestAgent(unittest.TestCase):
             self.assertEqual(saved["done"], ["demo_clip.mp4"])
             self.assertTrue(log_file.is_file())
 
-    def test_agent_cli_once_dry_run(self) -> None:
+    def test_agent_cli_once_dry_run_browser(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             watch = root / "videos"
@@ -164,6 +200,8 @@ class TestAgent(unittest.TestCase):
             (watch / "test_one.mp4").write_bytes(b"abc")
             rc = agent_main(
                 [
+                    "--backend",
+                    "browser",
                     "--watch-dir",
                     str(watch),
                     "--once",

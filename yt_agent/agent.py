@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from yt_agent.browser_uploader import upload_video_browser
 from yt_agent.config import AppConfig
 from yt_agent.metadata import generate_metadata
 from yt_agent.uploader import UploadResult, upload_video
@@ -92,6 +93,9 @@ def process_file(
     state: dict[str, list[str]],
     state_file: Path,
     log_file: Path,
+    backend: str = "browser",
+    profile_dir: str | None = None,
+    headless: bool = False,
     dry_run: bool = False,
 ) -> UploadResult | None:
     """Generate metadata, upload one video, and move it to done/ or failed/."""
@@ -108,24 +112,41 @@ def process_file(
         model=cfg.llm_model,
     )
 
-    log_event(log_file, {"msg": f"Upload: {video_path.name}", "file": str(video_path), "title": meta.title})
+    log_event(
+        log_file,
+        {"msg": f"Upload ({backend}): {video_path.name}", "file": str(video_path), "title": meta.title},
+    )
 
     result: UploadResult | None = None
     error_detail: str | None = None
     try:
-        result = upload_video(
-            file_path=video_path,
-            title=meta.title,
-            description=meta.description,
-            tags=meta.tags,
-            category=category,
-            privacy=privacy,
-            thumbnail_path=thumbnail,
-            playlist_id=playlist_id,
-            client_secret_file=cfg.client_secret_file,
-            token_file=cfg.token_file,
-            dry_run=dry_run,
-        )
+        if backend == "browser":
+            result = upload_video_browser(
+                file_path=video_path,
+                title=meta.title,
+                description=meta.description,
+                tags=meta.tags,
+                privacy=privacy,
+                thumbnail_path=thumbnail,
+                profile_dir=profile_dir or cfg.browser_profile_dir,
+                channel=cfg.browser_channel,
+                headless=headless,
+                dry_run=dry_run,
+            )
+        else:
+            result = upload_video(
+                file_path=video_path,
+                title=meta.title,
+                description=meta.description,
+                tags=meta.tags,
+                category=category,
+                privacy=privacy,
+                thumbnail_path=thumbnail,
+                playlist_id=playlist_id,
+                client_secret_file=cfg.client_secret_file,
+                token_file=cfg.token_file,
+                dry_run=dry_run,
+            )
     except Exception as exc:
         error_detail = str(exc)
 
@@ -177,6 +198,9 @@ def scan_once(
     state: dict[str, list[str]],
     state_file: Path,
     log_file: Path,
+    backend: str = "browser",
+    profile_dir: str | None = None,
+    headless: bool = False,
     stability_wait: float = 1.0,
     dry_run: bool = False,
 ) -> int:
@@ -198,6 +222,9 @@ def scan_once(
             state=state,
             state_file=state_file,
             log_file=log_file,
+            backend=backend,
+            profile_dir=profile_dir,
+            headless=headless,
             dry_run=dry_run,
         )
         processed += 1
@@ -219,7 +246,24 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Video visibility",
     )
     parser.add_argument("--category", default=cfg.default_category, help="YouTube category ID")
-    parser.add_argument("--playlist", default=None, help="Optional playlist ID")
+    parser.add_argument("--playlist", default=None, help="Optional playlist ID (API backend)")
+    parser.add_argument(
+        "--backend",
+        choices=["api", "browser"],
+        default=cfg.upload_backend,
+        help="Upload backend: browser (Playwright) or api (YouTube Data API v3)",
+    )
+    parser.add_argument(
+        "--profile-dir",
+        default=cfg.browser_profile_dir,
+        help="Persistent browser profile directory (browser backend)",
+    )
+    parser.add_argument(
+        "--headless",
+        action="store_true",
+        default=cfg.browser_headless,
+        help="Run browser in headless mode (browser backend)",
+    )
     parser.add_argument("--state-file", default="agent_state.json", help="Path to state JSON")
     parser.add_argument("--log-file", default="upload_log.jsonl", help="Path to JSONL log")
     parser.add_argument(
@@ -243,7 +287,12 @@ def main(argv: list[str] | None = None) -> int:
 
     log_event(
         log_file,
-        {"msg": f"Agent started. Watch: {watch_dir}, privacy: {args.privacy}, dry_run: {args.dry_run}"},
+        {
+            "msg": (
+                f"Agent started. Watch: {watch_dir}, backend: {args.backend}, "
+                f"privacy: {args.privacy}, dry_run: {args.dry_run}"
+            )
+        },
     )
     while True:
         count = scan_once(
@@ -255,6 +304,9 @@ def main(argv: list[str] | None = None) -> int:
             state=state,
             state_file=state_file,
             log_file=log_file,
+            backend=args.backend,
+            profile_dir=args.profile_dir,
+            headless=args.headless,
             stability_wait=args.stability_wait,
             dry_run=args.dry_run,
         )

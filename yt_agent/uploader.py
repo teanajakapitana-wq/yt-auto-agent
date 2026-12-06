@@ -1,10 +1,9 @@
-"""YouTube Data API v3 OAuth2 authentication and resumable video uploader."""
+"""YouTube uploader CLI supporting YouTube Data API v3 and Playwright browser automation."""
 
 from __future__ import annotations
 
 import argparse
 import json
-import os
 import random
 import sys
 import time
@@ -203,10 +202,10 @@ def upload_video(
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     cfg = AppConfig.from_env()
     parser = argparse.ArgumentParser(
-        description="Upload a video to YouTube via YouTube Data API v3."
+        description="Upload a video to YouTube via Browser (Playwright) or YouTube Data API v3."
     )
-    parser.add_argument("file", help="Path to video file (.mp4, .mov, ...)")
-    parser.add_argument("--title", required=True, help="Video title (max 100 chars)")
+    parser.add_argument("file", nargs="?", help="Path to video file (.mp4, .mov, ...)")
+    parser.add_argument("--title", default=None, help="Video title (max 100 chars)")
     parser.add_argument("--description", default="", help="Video description")
     parser.add_argument("--tags", default="", help="Comma-separated tags")
     parser.add_argument(
@@ -223,35 +222,82 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--publish-at",
         default=None,
-        help="Schedule publish time in ISO 8601 UTC (e.g. 2026-12-10T10:00:00Z)",
+        help="Schedule publish time in ISO 8601 UTC (API backend only, e.g. 2026-12-10T10:00:00Z)",
     )
     parser.add_argument("--thumbnail", default=None, help="Path to custom thumbnail image")
-    parser.add_argument("--playlist", default=None, help="Target playlist ID")
+    parser.add_argument("--playlist", default=None, help="Target playlist ID (API backend only)")
+    parser.add_argument(
+        "--backend",
+        choices=["api", "browser"],
+        default=cfg.upload_backend,
+        help="Upload backend: browser (Playwright) or api (YouTube Data API v3)",
+    )
+    parser.add_argument(
+        "--login",
+        action="store_true",
+        help="Open browser to log in to YouTube Studio (browser backend)",
+    )
+    parser.add_argument(
+        "--profile-dir",
+        default=cfg.browser_profile_dir,
+        help="Persistent browser profile directory (browser backend)",
+    )
+    parser.add_argument(
+        "--headless",
+        action="store_true",
+        default=cfg.browser_headless,
+        help="Run browser in headless mode (browser backend)",
+    )
     parser.add_argument("--json", action="store_true", help="Output result as JSON")
     parser.add_argument("--dry-run", action="store_true", help="Validate inputs without uploading")
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> int:
+    from yt_agent.browser_uploader import login_youtube_studio, upload_video_browser
+
     cfg = AppConfig.from_env()
     args = parse_args(argv)
+
+    if args.login:
+        login_youtube_studio(profile_dir=args.profile_dir, channel=cfg.browser_channel)
+        return 0
+
+    if not args.file or not args.title:
+        print("Error: both 'file' and '--title' are required unless using '--login'.", file=sys.stderr)
+        return 2
+
     tags = [t.strip() for t in args.tags.split(",") if t.strip()] if args.tags else []
 
     try:
-        result = upload_video(
-            file_path=args.file,
-            title=args.title,
-            description=args.description,
-            tags=tags,
-            category=args.category,
-            privacy=args.privacy,
-            publish_at=args.publish_at,
-            thumbnail_path=args.thumbnail,
-            playlist_id=args.playlist,
-            client_secret_file=cfg.client_secret_file,
-            token_file=cfg.token_file,
-            dry_run=args.dry_run,
-        )
+        if args.backend == "browser":
+            result = upload_video_browser(
+                file_path=args.file,
+                title=args.title,
+                description=args.description,
+                tags=tags,
+                privacy=args.privacy,
+                thumbnail_path=args.thumbnail,
+                profile_dir=args.profile_dir,
+                channel=cfg.browser_channel,
+                headless=args.headless,
+                dry_run=args.dry_run,
+            )
+        else:
+            result = upload_video(
+                file_path=args.file,
+                title=args.title,
+                description=args.description,
+                tags=tags,
+                category=args.category,
+                privacy=args.privacy,
+                publish_at=args.publish_at,
+                thumbnail_path=args.thumbnail,
+                playlist_id=args.playlist,
+                client_secret_file=cfg.client_secret_file,
+                token_file=cfg.token_file,
+                dry_run=args.dry_run,
+            )
     except Exception as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

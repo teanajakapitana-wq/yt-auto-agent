@@ -32,6 +32,12 @@ def load_dotenv(env_path: str | Path = ".env", *, override: bool = False) -> dic
     return loaded
 
 
+def _parse_bool(raw: str | None, default: bool = False) -> bool:
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() in {"1", "true", "yes"}
+
+
 @dataclass(frozen=True)
 class AppConfig:
     """Runtime configuration resolved from environment variables."""
@@ -44,6 +50,10 @@ class AppConfig:
     watch_dir: str
     default_privacy: str
     default_category: str
+    upload_backend: str = "browser"
+    browser_profile_dir: str = "./browser_profile"
+    browser_channel: str = "chrome"
+    browser_headless: bool = False
 
     @classmethod
     def from_env(cls, env_path: str | Path = ".env") -> AppConfig:
@@ -58,4 +68,9 @@ class AppConfig:
             watch_dir=os.environ.get("WATCH_DIR", "./videos").strip(),
             default_privacy=os.environ.get("DEFAULT_PRIVACY", "private").strip(),
             default_category=os.environ.get("DEFAULT_CATEGORY", "22").strip(),
+            upload_backend=os.environ.get("UPLOAD_BACKEND", "browser").strip() or "browser",
+            browser_profile_dir=os.environ.get("BROWSER_PROFILE_DIR", "./browser_profile").strip()
+            or "./browser_profile",
+            browser_channel=os.environ.get("BROWSER_CHANNEL", "chrome").strip(),
+            browser_headless=_parse_bool(os.environ.get("BROWSER_HEADLESS"), default=False),
         )
