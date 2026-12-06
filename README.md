@@ -1,5 +1,9 @@
 # YT Auto Agent
 
+<p align="center">
+  <img src="assets/yt-auto-agent-banner.jpg" alt="YT Auto Agent — Dark Tech banner" width="100%">
+</p>
+
 A Python-based YouTube automation toolkit for uploading individual videos or monitoring a folder for new videos. It supports **Playwright browser automation (no Google Cloud Console required)** as well as the official **YouTube Data API v3**, and can optionally generate video metadata through an OpenAI-compatible chat-completions API.
 
 > Uploads default to **Private**. Review every title, description, thumbnail, audience setting, and visibility option before publishing.
@@ -25,6 +29,9 @@ yt-auto-agent/
 ├── .github/
 │   └── workflows/
 │       └── tests.yml
+├── assets/
+│   ├── yt-auto-agent-banner.jpg
+│   └── yt-auto-agent-logo.jpg
 ├── tests/
 │   └── test_yt_agent.py
 ├── yt_agent/
